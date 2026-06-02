@@ -22,19 +22,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static ru.practicum.moviehub.http.HttpStatus.*;
 
 public class MoviesApiTest {
 
     private static final String BASE = "http://localhost:8080";
-    public static final int HTTP_OK = 200;
-    public static final int HTTP_CREATED = 201;
-    public static final int HTTP_NO_CONTENT = 204;
-    public static final int HTTP_NOT_FOUND = 404;
-    public static final int HTTP_BAD_REQUEST = 400;
-    public static final int HTTP_UNSUPPORTED_MEDIA_TYPE = 415;
-    public static final int HTTP_UNPROCESSABLE_ENTITY = 422;
     public static final String MOVIES_PATH = "/movies";
-    public static final int METHOD_NOT_ALLOWED = 405;
 
     private static MoviesServer server;
     private static HttpClient client;
@@ -83,6 +76,16 @@ public class MoviesApiTest {
         return client.send(reqPost, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 
+    private HttpResponse<String> sendPost(String jsonBody, String contentType) throws IOException, InterruptedException {
+        HttpRequest reqPost = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + MoviesApiTest.MOVIES_PATH))
+                .headers("Content-Type", contentType)
+                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                .build();
+
+        return client.send(reqPost, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
     private HttpResponse<String> sendDelete(String path) throws IOException, InterruptedException {
         HttpRequest reqDel = HttpRequest.newBuilder()
                 .uri(URI.create(BASE + path))
@@ -90,6 +93,16 @@ public class MoviesApiTest {
                 .build();
 
         return client.send(reqDel, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private HttpResponse<String> sendPut(String jsonBody) throws IOException, InterruptedException {
+        HttpRequest reqPut = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + MoviesApiTest.MOVIES_PATH))
+                .headers("Content-Type", "application/json; charset=UTF-8")
+                .PUT(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                .build();
+
+        return client.send(reqPut, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 
     private String jsonMovie(String title, int year) {
@@ -103,6 +116,16 @@ public class MoviesApiTest {
                 "Content-Type должен содержать формат данных и кодировку");
     }
 
+    private <T> T parseResponse(HttpResponse<String> response, Class<T> type) {
+        String body = response.body().trim();
+        return gson.fromJson(body, type);
+    }
+
+    private List<Movie> parseResponseToMovieList(HttpResponse<String> response) {
+        String body = response.body().trim();
+        return gson.fromJson(body, new ListOfMoviesTypeToken().getType());
+    }
+
     @Test
     void getMovies_whenEmpty_returnsEmptyArray() throws Exception {
         HttpResponse<String> respGet = sendGet(MOVIES_PATH);
@@ -110,8 +133,7 @@ public class MoviesApiTest {
         assertEquals(HTTP_OK, respGet.statusCode(), "GET /movies должен вернуть 200");
         assertContentType(respGet);
 
-        String body = respGet.body().trim();
-        List<Movie> movieList = gson.fromJson(body, new ListOfMoviesTypeToken().getType());
+        List<Movie> movieList = parseResponseToMovieList(respGet);
         assertTrue(movieList.isEmpty());
     }
 
@@ -126,8 +148,7 @@ public class MoviesApiTest {
         assertEquals(HTTP_OK, respGet.statusCode(), "GET /movies должен вернуть 200");
         assertContentType(respGet);
 
-        String body = respGet.body().trim();
-        List<Movie> movieList = gson.fromJson(body, new ListOfMoviesTypeToken().getType());
+        List<Movie> movieList = parseResponseToMovieList(respGet);
         assertFalse(movieList.isEmpty());
 
         Set<String> expectedTitles = Set.of("Довод", "Игры разума", "Чужой");
@@ -144,8 +165,7 @@ public class MoviesApiTest {
         assertEquals(HTTP_CREATED, respPost.statusCode(), "POST /movies должен вернуть 201");
         assertContentType(respPost);
 
-        String body = respPost.body().trim();
-        Movie movie = gson.fromJson(body, Movie.class);
+        Movie movie = parseResponse(respPost, Movie.class);
         assertEquals("Довод", movie.getTitle());
         assertEquals(2020, movie.getYear());
         assertTrue(movie.getId() > 0);
@@ -157,8 +177,7 @@ public class MoviesApiTest {
 
         assertEquals(HTTP_UNPROCESSABLE_ENTITY, respPost.statusCode(), "POST /movies должен вернуть 422");
 
-        String body = respPost.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respPost, ErrorResponse.class);
         assertEquals("Ошибка валидации", error.getError());
         assertTrue(error.getDetails().contains("Название фильма не должно быть пустым"));
     }
@@ -170,8 +189,7 @@ public class MoviesApiTest {
 
         assertEquals(HTTP_UNPROCESSABLE_ENTITY, respPost.statusCode(), "POST /movies должен вернуть 422");
 
-        String body = respPost.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respPost, ErrorResponse.class);
         assertEquals("Ошибка валидации", error.getError());
         assertTrue(error.getDetails().contains("Название фильма не должно быть длиннее 100 символов"));
     }
@@ -182,8 +200,7 @@ public class MoviesApiTest {
 
         assertEquals(HTTP_UNPROCESSABLE_ENTITY, respPost.statusCode(), "POST /movies должен вернуть 422");
 
-        String body = respPost.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respPost, ErrorResponse.class);
         assertEquals("Ошибка валидации", error.getError());
         int nowYear = Year.now().getValue();
         assertTrue(error.getDetails().contains("Год должен быть между 1888 и " + (nowYear + 1)));
@@ -196,21 +213,13 @@ public class MoviesApiTest {
 
         assertEquals(HTTP_BAD_REQUEST, respPost.statusCode(), "POST /movies должен вернуть 400");
 
-        String body = respPost.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respPost, ErrorResponse.class);
         assertEquals("Неверный JSON", error.getError());
     }
 
     @Test
     void postMovies_returnError_WithUncorrectedContentType() throws Exception {
-        HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(BASE + MOVIES_PATH))
-                .headers("Content-Type", "text/plain")
-                .POST(HttpRequest.BodyPublishers.ofString(jsonMovie("Довод", 2028), StandardCharsets.UTF_8))
-                .build();
-
-        HttpResponse<String> respPost =
-                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpResponse<String> respPost = sendPost(jsonMovie("Довод", 2028), "text/plain");
 
         assertEquals(HTTP_UNSUPPORTED_MEDIA_TYPE, respPost.statusCode(), "POST /movies должен вернуть 415");
     }
@@ -226,8 +235,7 @@ public class MoviesApiTest {
         assertEquals(HTTP_OK, respGet.statusCode(), "GET /movies должен вернуть 200");
         assertContentType(respGet);
 
-        String body = respGet.body().trim();
-        Movie movie = gson.fromJson(body, Movie.class);
+        Movie movie = parseResponse(respGet, Movie.class);
         assertEquals("Игры разума", movie.getTitle());
         assertEquals(2001, movie.getYear());
         assertEquals(2, movie.getId());
@@ -238,11 +246,9 @@ public class MoviesApiTest {
         HttpResponse<String> respPost = sendPost(jsonMovie("Довод", 2020));
 
         HttpResponse<String> respGet = sendGet(MOVIES_PATH + "/3");
-
         assertEquals(HTTP_NOT_FOUND, respGet.statusCode(), "GET /movies должен вернуть 404");
 
-        String body = respGet.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respGet, ErrorResponse.class);
         assertEquals("Фильм не найден", error.getError());
     }
 
@@ -252,8 +258,7 @@ public class MoviesApiTest {
 
         assertEquals(HTTP_BAD_REQUEST, respGet.statusCode(), "GET /movies должен вернуть 400");
 
-        String body = respGet.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respGet, ErrorResponse.class);
         assertEquals("Некорректный ID", error.getError());
     }
 
@@ -281,8 +286,7 @@ public class MoviesApiTest {
         HttpResponse<String> respDel = sendDelete(MOVIES_PATH + "/2");
         assertEquals(HTTP_NOT_FOUND, respDel.statusCode(), "DELETE /movies должен вернуть 404");
 
-        String body = respDel.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respDel, ErrorResponse.class);
         assertEquals("Фильм не найден", error.getError());
     }
 
@@ -291,8 +295,7 @@ public class MoviesApiTest {
         HttpResponse<String> respDel = sendDelete(MOVIES_PATH + "/abc");
         assertEquals(HTTP_BAD_REQUEST, respDel.statusCode(), "DELETE /movies должен вернуть 400");
 
-        String body = respDel.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respDel, ErrorResponse.class);
         assertEquals("Некорректный ID", error.getError());
     }
 
@@ -307,10 +310,9 @@ public class MoviesApiTest {
         assertEquals(HTTP_OK, respGet.statusCode(), "GET /movies должен вернуть 200");
         assertContentType(respGet);
 
-        String body = respGet.body().trim();
-        List<Movie> movies = gson.fromJson(body, new ListOfMoviesTypeToken().getType());
-        assertEquals(2, movies.size());
-        assertTrue(movies.stream().allMatch(movie -> movie.getYear() == 2020));
+        List<Movie> movieList = parseResponseToMovieList(respGet);
+        assertEquals(2, movieList.size());
+        assertTrue(movieList.stream().allMatch(movie -> movie.getYear() == 2020));
     }
 
     @Test
@@ -323,9 +325,8 @@ public class MoviesApiTest {
         assertEquals(HTTP_OK, respGet.statusCode(), "GET /movies должен вернуть 200");
         assertContentType(respGet);
 
-        String body = respGet.body().trim();
-        List<Movie> movies = gson.fromJson(body, new ListOfMoviesTypeToken().getType());
-        assertTrue(movies.isEmpty());
+        List<Movie> movieList = parseResponseToMovieList(respGet);
+        assertTrue(movieList.isEmpty());
     }
 
     @Test
@@ -334,25 +335,17 @@ public class MoviesApiTest {
 
         assertEquals(HTTP_BAD_REQUEST, respGet.statusCode(), "GET /movies должен вернуть 400");
 
-        String body = respGet.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respGet, ErrorResponse.class);
         assertEquals("Некорректный параметр запроса — 'year'", error.getError());
     }
 
     @Test
     void unsupportedHttpMethod_returnError() throws Exception {
-        HttpRequest reqPut = HttpRequest.newBuilder()
-                .uri(URI.create(BASE + MOVIES_PATH))
-                .headers("Content-Type", "application/json; charset=UTF-8")
-                .PUT(HttpRequest.BodyPublishers.ofString(jsonMovie("Довод", 2020), StandardCharsets.UTF_8))
-                .build();
-
-        HttpResponse<String> respPut = client.send(reqPut, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpResponse<String> respPut = sendPut(jsonMovie("Довод", 2020));
 
         assertEquals(METHOD_NOT_ALLOWED, respPut.statusCode(), "Put /movies должен вернуть 405");
 
-        String body = respPut.body().trim();
-        ErrorResponse error = gson.fromJson(body, ErrorResponse.class);
+        ErrorResponse error = parseResponse(respPut, ErrorResponse.class);
         assertEquals("Неподдерживаемый HTTP-метод", error.getError());
     }
 }
